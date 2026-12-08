@@ -1,0 +1,391 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,graphicx,booktabs,caption,subcaption,float,enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcommand{\repo}{https://github.com/hasitha-3/BTP-1_2026}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Quotient-Space Based Learning for\\ Motion Planning Infeasibility\\[3pt]
+From a Planar 4-DOF Arm to the 7-DOF Franka Panda}\\[18pt]
+{\large Alamanda Hasitha (2023102072)}\\[3pt]
+Public Git repository: \url{\repo}
+\end{center}
+\vspace{6pt}\hrule
+\begin{abstract}
+\noindent A sampling-based planner such as RRT can tell whether a robot arm can move between two
+configurations, but it is slow, and it does not say which part of the arm is the problem. We train a
+network to predict, in one forward pass, whether a motion is feasible and, if not, the first level of
+the arm at which planning fails. The first phase studied a planar 4-DOF arm with spherical obstacles.
+This report extends the method to the 7-DOF Franka Emika Panda with 8 to 20 cylindrical obstacles.
+We generated 15{,}842 labelled scenes with PyBullet and RRT and trained a Quotient-Space Transformer
+with eight output classes. On the test set it reaches \textbf{57.4\% accuracy} and a macro F1 of
+\textbf{0.246}. It recognises failures at levels 1 and 2 well (recall 70\% and 83\%) but not failures
+at levels 3 to 7. Its accuracy is below the 63.1\% obtained by always answering ``feasible'', so the
+7-DOF problem is not yet solved. The report explains the full procedure, the results and the likely
+reasons.
+\end{abstract}
+\hrule
+
+\section{Introduction}
+Motion planning asks whether a collision-free path exists from a start configuration $q_s$ to a goal
+configuration $q_g$. A planner may need thousands of collision checks for one query. A classifier that
+answers directly from the scene would be useful when many queries must be screened quickly.
+
+A yes/no answer hides \emph{why} a motion fails. A \textbf{quotient-space} view splits the question
+by levels: first only joint~1 and link~1, then the first two, and so on up to the full arm. The label
+is the first level that fails.
+
+\subsection{The two phases of this project}
+\begin{table}[H]\centering
+\caption{The two phases side by side.}
+\begin{tabular}{lll}
+\toprule
+ & Phase 1 & Phase 2 (this report) \\
+\midrule
+Robot & Planar arm, 4 DOF & Franka Panda, 7 DOF \\
+Obstacles & 3--10 spheres, varying radius & 8--20 cylinders, fixed size \\
+Classes & 5 (0--4) & 8 (0--7) \\
+Samples & 100{,}000 & 15{,}842 \\
+Model parameters & 111{,}301 & 638{,}536 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Phase 1 result.} The recorded best validation accuracy was 98.68\% on 20{,}000
+samples. The saved evaluation reports 98.86\% accuracy and macro F1 0.967 over all 100{,}000 samples,
+a set that includes the training data. Phase 2 asks whether the same idea still works on a real
+robot model.
+
+\section{Problem Formulation}
+Let $\mathcal{A}_k$ be the first $k$ links of the arm and $q^{(k)}$ the first $k$ joint angles. At
+level $k$ we ask: can $\mathcal{A}_k$ move from $q_s^{(k)}$ to $q_g^{(k)}$ without hitting an
+obstacle? The label is
+\begin{equation}
+y=\begin{cases}
+0 & \text{if all seven levels succeed},\\
+k & \text{where $k$ is the first level that fails.}
+\end{cases}
+\end{equation}
+A path for $k+1$ joints also gives a path for the first $k$ joints. So once a level is truly
+infeasible, all higher levels are infeasible too, and the first failing level describes the scene.
+
+\medskip\noindent\textbf{Model input.} Start angles (7), goal angles (7) and the centre $(x,y,z)$ of
+each obstacle. Radius and height are the same everywhere, so they are not given to the model.
+
+\section{Dataset Generation}
+\subsection{Simulation setup}
+\begin{table}[H]\centering
+\caption{Settings used to generate the 7-DOF dataset.}
+\begin{tabular}{ll}
+\toprule
+Parameter & Value \\
+\midrule
+Simulator & PyBullet, headless \\
+Robot & \texttt{franka\_panda/panda.urdf}, joints and links 1--7; hand excluded \\
+Obstacles & 8--20 cylinders, radius 0.10\,m, height 0.45\,m \\
+Placement & inside a 1.0\,m radius disc, centre height 0.10--1.20\,m \\
+Minimum spacing & 0.22\,m between cylinder centres in the horizontal plane \\
+Start and goal & random within joint limits, collision-free, at least 1.0\,rad apart \\
+Planner & single-tree RRT, step 0.15\,rad, edge check 0.05\,rad, goal bias 10\% \\
+Budget per level & 2 restarts of 10{,}000 iterations, 60\,s limit per restart \\
+Hardware & ADA cluster, 10 CPU worker processes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Procedure for one sample}
+\begin{enumerate}
+\item Place a random set of cylinders.
+\item Draw a start and a goal until both are collision-free for the whole arm.
+\item For $k=1,\dots,7$, run RRT on the first $k$ joints, checking only the first $k$ links.
+\item Stop at the first level where both restarts use all iterations; that $k$ is the label.
+      If all levels succeed, the label is 0.
+\item If a time limit is hit, \emph{discard} the scene. A slow search is not counted as infeasible.
+\item Save accepted samples in checkpoint files, so that a stopped job can continue.
+\end{enumerate}
+
+\subsection{An earlier trial run}
+A first trial used the Panda and FR3 robots with 3--10 smaller cylinders (radius 0.06\,m, height
+0.30\,m). Of its 47{,}505 samples, 40{,}719 (85.7\%) were feasible. For the final dataset we
+therefore used only the Panda, more and larger cylinders, and a limit on the number of samples per
+class.
+
+\subsection{Final dataset}
+The target was 45{,}000 samples: 10{,}000 feasible and 5{,}000 for each failure level. Generation
+ended with \textbf{15{,}842 samples}. The feasible class reached its limit; no failure class reached
+5{,}000. The checkpoint files were merged and split 80/10/10 by class.
+
+\begin{table}[H]\centering
+\caption{Class counts, data split and the class weights used in training.}
+\begin{tabular}{lrrrrrr}
+\toprule
+Class & Total & Share & Train & Val. & Test & Weight \\
+\midrule
+0 Feasible & 10{,}000 & 63.1\% & 8{,}000 & 1{,}000 & 1{,}000 & 0.198 \\
+1 & 900 & 5.7\% & 720 & 90 & 90 & 2.200 \\
+2 & 2{,}936 & 18.5\% & 2{,}348 & 294 & 294 & 0.675 \\
+3 & 511 & 3.2\% & 408 & 51 & 52 & 3.882 \\
+4 & 227 & 1.4\% & 181 & 23 & 23 & 8.751 \\
+5 & 480 & 3.0\% & 384 & 48 & 48 & 4.125 \\
+6 & 380 & 2.4\% & 304 & 38 & 38 & 5.210 \\
+7 & 408 & 2.6\% & 326 & 41 & 41 & 4.859 \\
+\midrule
+All & 15{,}842 & 100\% & 12{,}671 & 1{,}585 & 1{,}586 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.85\linewidth]{class_distribution.png}
+\caption{Class distribution. Level 2 is the most common failure and level 4 the rarest.}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.85\linewidth]{infeasible_vs_obstacles.png}
+\caption{More obstacles give more infeasible scenes: from 21\% with 8 cylinders to 56\% with 20.}
+\end{figure}
+
+\begin{table}[H]\centering
+\caption{RRT effort per level, over the accepted samples. A level is only run if the level
+before it succeeded.}
+\begin{tabular}{crrrr}
+\toprule
+Level & Runs & Failures & Median iterations & Median time (s) \\
+\midrule
+1 & 15{,}842 & 900 & 24 & 0.01 \\
+2 & 14{,}942 & 2{,}936 & 67 & 0.07 \\
+3 & 12{,}006 & 511 & 110 & 0.15 \\
+4 & 11{,}495 & 227 & 138 & 0.23 \\
+5 & 11{,}268 & 480 & 214 & 0.44 \\
+6 & 10{,}788 & 380 & 249 & 0.59 \\
+7 & 10{,}408 & 408 & 298 & 0.83 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Model Architecture}
+The Quotient-Space Transformer (QST) has two input streams. A Transformer encoder reads the set of
+obstacles; a small MLP reads the robot state. Their outputs are joined and classified.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\scriptsize,>={Latex},
+  b/.style={draw,rounded corners,align=center,minimum height=10mm,minimum width=22mm,fill=blue!7},
+  node distance=6mm]
+\node[b] (o) {Obstacles\\$20\times 3$ (padded)};
+\node[b,right=of o] (e) {Linear\\$3\to128$};
+\node[b,right=of e] (t) {Transformer\\3 layers, 8 heads};
+\node[b,right=of t] (p) {Masked\\mean pool};
+\node[b,below=9mm of o] (s) {State\\$[q_s,q_g]$, 14};
+\node[b,below=9mm of t] (m) {MLP\\$14\to64\to128$};
+\node[b,below=9mm of p] (c) {Concat (256)\\MLP $\to128\to8$};
+\draw[->] (o)--(e); \draw[->] (e)--(t); \draw[->] (t)--(p);
+\draw[->] (p)--(c); \draw[->] (s)--(m); \draw[->] (m)--(c);
+\end{tikzpicture}
+\caption{Architecture of the 7-DOF model.}
+\end{figure}
+
+Obstacle order does not matter, so no position encoding is used and the outputs are averaged over the
+real (unpadded) obstacles. Compared with Phase 1, the embedding grew from 64 to 128, the layers from
+2 to 3 and the heads from 4 to 8, and the level index was removed from the input.
+
+\section{Training}
+The loss is cross-entropy with inverse-frequency class weights
+$w_k = N/(8N_k)$, so that mistakes on rare classes cost more.
+
+\begin{table}[H]\centering
+\caption{Training settings.}
+\begin{tabular}{ll}
+\toprule
+Optimiser & Adam, learning rate $10^{-3}$, weight decay $3\times10^{-4}$ \\
+Batch size & 32 \\
+Dropout & 0.35 \\
+Gradient clipping & norm 1.0 \\
+Learning-rate schedule & halve when validation loss stops improving (patience 5) \\
+Maximum epochs & 150 \\
+Early stopping & 20 epochs without better validation accuracy \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Training stopped after \textbf{29 epochs} (about 5 minutes on one GPU). The best validation accuracy,
+\textbf{56.78\%}, came at epoch 9, and those weights were used for testing.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{training_curves.png}
+\caption{Loss and accuracy during training. Training accuracy levels off near 48\%.}
+\end{figure}
+
+The network does not even fit its training data well. This is \emph{underfitting}, not overfitting.
+
+\section{Test Results}
+\subsection{Overall}
+\begin{table}[H]\centering
+\caption{Test set (1{,}586 samples), with a baseline that always answers ``feasible''.}
+\begin{tabular}{lrr}
+\toprule
+Metric & QST & Always feasible \\
+\midrule
+Accuracy & 57.4\% & 63.1\% \\
+Mean recall over the 8 classes & 29.9\% & 12.5\% \\
+Macro F1 & 0.246 & 0.097 \\
+Feasible vs.\ infeasible accuracy & 68.5\% & 63.1\% \\
+Infeasible scenes detected & 84.3\% & 0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The model is lower in plain accuracy than the baseline but has learned real information: it detects
+84.3\% of infeasible scenes. The price is that it also rejects 40.7\% of feasible ones. The last two
+rows are obtained by merging classes 1--7 of the confusion matrix.
+
+\subsection{Per class}
+\begin{table}[H]\centering
+\caption{Per-class test metrics. AUC 0.5 means no better than chance.}
+\begin{tabular}{lrrrrr}
+\toprule
+Class & Precision & Recall & F1 & AUC & Test samples \\
+\midrule
+0 Feasible & 0.866 & 0.593 & 0.704 & 0.782 & 1{,}000 \\
+1 & 0.267 & 0.700 & 0.387 & 0.883 & 90 \\
+2 & 0.503 & 0.827 & 0.626 & 0.870 & 294 \\
+3 & 0.096 & 0.096 & 0.096 & 0.636 & 52 \\
+4 & 0.000 & 0.000 & 0.000 & 0.629 & 23 \\
+5 & 0.067 & 0.021 & 0.032 & 0.587 & 48 \\
+6 & 0.056 & 0.105 & 0.073 & 0.587 & 38 \\
+7 & 0.053 & 0.049 & 0.051 & 0.651 & 41 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Classes 4--7 have fewer than 50 test samples, so their values are noisy.
+
+\begin{figure}[H]\centering
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{confusion_matrix.png}
+\caption{Counts}\end{subfigure}\hfill
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{confusion_matrix_normalised.png}
+\caption{Row-normalised}\end{subfigure}
+\caption{Confusion matrices. Rows are true labels, columns are predictions.}
+\end{figure}
+
+\begin{figure}[H]\centering
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{roc_curves.png}
+\caption{ROC curves}\end{subfigure}\hfill
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{confidence_hist.png}
+\caption{Confidence of predictions}\end{subfigure}
+\caption{Ranking quality and confidence.}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.75\linewidth]{obstacle_count_accuracy.png}
+\caption{Test accuracy by number of obstacles. The hardest case is 20 obstacles (40.2\%).}
+\end{figure}
+
+\section{Example Scenes: Actual vs.\ Predicted}
+In each plot the blue arm is the start, the orange dashed arm is the goal, the star is the goal hand
+position and the grey cylinders are obstacles. Lines join joint positions; the real links are
+thicker, so a line that misses a cylinder does not prove the link misses it.
+
+\begin{table}[H]\centering
+\caption{The scenes shown below. Chance confidence for 8 classes is 12.5\%.}
+\begin{tabular}{llrrrrl}
+\toprule
+Figure & Sample (split) & Obstacles & True & Predicted & Confidence & Result \\
+\midrule
+\ref{fig:s4} & 8656 (test) & 10 & 0 & 0 & 33.7\% & correct \\
+\ref{fig:e1} & 643 (test) & 20 & 1 & 1 & 49.0\% & correct \\
+\ref{fig:e2} & 441 (test) & 17 & 2 & 2 & 26.5\% & correct \\
+\ref{fig:s3} & 13200 (train) & 14 & 3 & 7 & 21.5\% & wrong \\
+\ref{fig:s1} & 15102 (train) & 19 & 4 & 0 & 28.4\% & wrong \\
+\ref{fig:s2} & 13482 (train) & 17 & 5 & 3 & 17.0\% & wrong \\
+\ref{fig:e6} & 3958 (test) & 16 & 6 & 0 & 18.5\% & wrong \\
+\ref{fig:s5} & 15552 (train) & 16 & 7 & 0 & 27.4\% & wrong \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Five scenes were picked at random, across classes, from the whole dataset; four of them happen to be
+training samples. For classes 1, 2 and 6 we added the first test sample of each class. These eight
+are illustrations; the model's quality is measured by Section~6, not by these examples.
+
+\newcommand{\scene}[3]{\begin{subfigure}{0.49\linewidth}
+\includegraphics[width=\linewidth]{#1}\caption{#2}\label{#3}\end{subfigure}}
+
+\begin{figure}[H]\centering
+\scene{scene_04_sample_8656_true0_pred0.png}{True 0, predicted 0}{fig:s4}\hfill
+\scene{scene_extra_label1.png}{True 1, predicted 1}{fig:e1}\\[6pt]
+\scene{scene_extra_label2.png}{True 2, predicted 2}{fig:e2}\hfill
+\scene{scene_03_sample_13200_true3_pred7.png}{True 3, predicted 7}{fig:s3}
+\caption{Example scenes for true classes 0 to 3.}
+\end{figure}
+
+\begin{figure}[H]\centering
+\scene{scene_01_sample_15102_true4_pred0.png}{True 4, predicted 0}{fig:s1}\hfill
+\scene{scene_02_sample_13482_true5_pred3.png}{True 5, predicted 3}{fig:s2}\\[6pt]
+\scene{scene_extra_label6.png}{True 6, predicted 0}{fig:e6}\hfill
+\scene{scene_05_sample_15552_true7_pred0.png}{True 7, predicted 0}{fig:s5}
+\caption{Example scenes for true classes 4 to 7. All are misclassified.}
+\end{figure}
+
+\section{Discussion}
+\subsection{Why is 7-DOF much harder than Phase 1?}
+These are likely reasons; we have not yet tested them one by one.
+\begin{itemize}
+\item \textbf{The input does not show where the links are.} The model gets joint angles and obstacle
+      centres and must learn the arm's kinematics by itself, which is harder for a spatial 7-joint
+      arm than for a planar one.
+\item \textbf{Far less data.} There are 12{,}671 training samples, compared with 80{,}000 in Phase 1.
+\item \textbf{Very few rare cases.} Classes 3--7 each have under 450 training samples.
+\item \textbf{Higher levels depend on more joints.} Levels 1 and 2 depend on only one or two angles,
+      which matches the good recall there.
+\end{itemize}
+
+\subsection{Limitations}
+\begin{itemize}
+\item A failure label means RRT did not find a path within its budget, not a proof that none exists.
+\item Scenes that hit the time limit were discarded, which may remove some of the hardest cases.
+\item Self-collision, the floor and the gripper are not checked.
+\item All cylinders have the same size and may float at any height.
+\item The dataset is about one third of the planned size.
+\item In 15 failure samples the second restart reported a start collision although the first did
+      not; these need checking.
+\end{itemize}
+
+\subsection{Next steps}
+\begin{enumerate}
+\item Check that the network can fit a small subset, then retune dropout and learning rate.
+\item Give the model link positions from forward kinematics for the start and goal.
+\item Generate more samples for the rare classes with a faster planner such as RRT-Connect.
+\item Compare against a simple MLP and against binary feasible/infeasible training.
+\end{enumerate}
+
+\section{Conclusion}
+The quotient-space labelling was carried over from a planar 4-DOF arm to the 7-DOF Franka Panda with
+a complete pipeline: dataset generation, training and testing. The model learns low-level failures
+(levels 1 and 2) and separates feasible from infeasible scenes somewhat better than chance, but it
+does not identify failures at levels 3--7 and its overall accuracy of 57.4\% is below the majority
+baseline. The very high accuracy of the simple Phase 1 setting did not carry over. Better input
+features and more rare-class data are the next things to try.
+
+\section*{Code and Results}
+Everything for both phases is at \url{\repo}.
+
+\begin{thebibliography}{9}
+\bibitem{lavalle} S. M. LaValle. Rapidly-exploring random trees: A new tool for path planning.
+TR 98-11, Iowa State University, 1998.
+\bibitem{connect} J. J. Kuffner and S. M. LaValle. RRT-Connect: An efficient approach to
+single-query path planning. \emph{ICRA}, 2000.
+\bibitem{pybullet} E. Coumans and Y. Bai. PyBullet, a Python module for physics simulation.
+\url{http://pybullet.org}.
+\bibitem{attention} A. Vaswani et al. Attention is all you need. \emph{NeurIPS}, 2017.
+\bibitem{mpnet} A. H. Qureshi et al. Motion planning networks. \emph{ICRA}, 2019.
+\end{thebibliography}
+
+\end{document}

@@ -1,3 +1,15 @@
+# Phase 1: planar 4-DOF arm
+
+Earlier phase of the project; see the [main README](../README.md). Notes on the files here:
+
+- Measured results are in `eval_results/` and `output.txt`.
+- The 98.86% accuracy is over all 100,000 samples, which includes the training data.
+- `generate_figures.py` draws the figures in `figures/` from values typed into the script. The scene
+  sketches and the confusion matrices there are illustrations, not model output.
+- The dataset and model weights named below are not stored in this repository.
+
+---
+
 # BTP-1_2026
 
 # Motion Planning Predictor
@@ -31,7 +43,7 @@ Key specifications:
 
 ## Performance
 
-On the test dataset of 100,000 samples:
+On all 100,000 samples (training data included):
 - Overall accuracy: 98.86%
 - Per-class F1 scores range from 0.92-0.99
 - Robust across different numbers of obstacles and degrees of freedom

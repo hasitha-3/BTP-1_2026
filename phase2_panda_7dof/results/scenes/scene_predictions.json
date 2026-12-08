@@ -1,0 +1,57 @@
+[
+  {
+    "scene": 1,
+    "dataset_index": 15102,
+    "true_label": 4,
+    "true_class": "DOF4 fail",
+    "predicted_label": 0,
+    "predicted_class": "Feasible",
+    "confidence": 0.28351354598999023,
+    "num_obstacles": 19,
+    "image": "scene_01_sample_15102_true4_pred0.png"
+  },
+  {
+    "scene": 2,
+    "dataset_index": 13482,
+    "true_label": 5,
+    "true_class": "DOF5 fail",
+    "predicted_label": 3,
+    "predicted_class": "DOF3 fail",
+    "confidence": 0.17015056312084198,
+    "num_obstacles": 17,
+    "image": "scene_02_sample_13482_true5_pred3.png"
+  },
+  {
+    "scene": 3,
+    "dataset_index": 13200,
+    "true_label": 3,
+    "true_class": "DOF3 fail",
+    "predicted_label": 7,
+    "predicted_class": "DOF7 fail",
+    "confidence": 0.21458591520786285,
+    "num_obstacles": 14,
+    "image": "scene_03_sample_13200_true3_pred7.png"
+  },
+  {
+    "scene": 4,
+    "dataset_index": 8656,
+    "true_label": 0,
+    "true_class": "Feasible",
+    "predicted_label": 0,
+    "predicted_class": "Feasible",
+    "confidence": 0.33675676584243774,
+    "num_obstacles": 10,
+    "image": "scene_04_sample_8656_true0_pred0.png"
+  },
+  {
+    "scene": 5,
+    "dataset_index": 15552,
+    "true_label": 7,
+    "true_class": "DOF7 fail",
+    "predicted_label": 0,
+    "predicted_class": "Feasible",
+    "confidence": 0.2744176983833313,
+    "num_obstacles": 16,
+    "image": "scene_05_sample_15552_true7_pred0.png"
+  }
+]

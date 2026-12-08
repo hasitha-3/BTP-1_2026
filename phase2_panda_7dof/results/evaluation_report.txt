@@ -1,0 +1,97 @@
+======================================================================
+  Quotient-Space Transformer — Evaluation
+  Panda, 7-DOF, 8-class (labels 0-7)
+======================================================================
+Dataset   : dataset.json
+Weights   : best_model_weights.pth
+Eval split: test
+Device    : cuda
+Samples   : 1586
+Loaded weights from: best_model_weights.pth
+Model parameters: 638,536
+
+Running inference...
+
+======================================================================
+  OVERALL METRICS
+======================================================================
+  Accuracy          : 57.4401%
+  Macro Precision   : 0.2384
+  Macro Recall      : 0.2988
+  Macro F1          : 0.2460
+  Weighted F1       : 0.5889
+
+======================================================================
+  PER-CLASS METRICS
+======================================================================
+              precision    recall  f1-score   support
+
+    Feasible     0.8657    0.5930    0.7039      1000
+   DOF1 fail     0.2669    0.7000    0.3865        90
+   DOF2 fail     0.5031    0.8265    0.6255       294
+   DOF3 fail     0.0962    0.0962    0.0962        52
+   DOF4 fail     0.0000    0.0000    0.0000        23
+   DOF5 fail     0.0667    0.0208    0.0317        48
+   DOF6 fail     0.0563    0.1053    0.0734        38
+   DOF7 fail     0.0526    0.0488    0.0506        41
+
+    accuracy                         0.5744      1586
+   macro avg     0.2384    0.2988    0.2460      1586
+weighted avg     0.6621    0.5744    0.5889      1586
+
+  NOTE: these classes have fewer than 50 test samples, so their precision/recall/F1 are statistically noisy: DOF4 fail, DOF5 fail, DOF6 fail, DOF7 fail
+Saved: confusion_matrix.png
+Saved: confusion_matrix_normalised.png
+
+Confusion matrix (rows=true, cols=pred):
+              0      1      2      3      4      5      6      7
+  true0:    593    118    188     23      4      8     47     19
+  true1:      7     63      8      6      1      0      1      4
+  true2:     19     21    243      4      0      2      3      2
+  true3:     20      9     14      5      1      1      1      1
+  true4:      4      3      4      3      0      0      2      7
+  true5:     14     11     12      1      0      1      8      1
+  true6:     13      8      5      5      0      1      4      2
+  true7:     15      3      9      5      0      2      5      2
+Saved: roc_curves.png
+Saved: calibration.png
+Saved: confidence_hist.png
+Saved: obstacle_count_accuracy.png
+
+Per-class AUC (one-vs-rest):
+  Feasible    : AUC = 0.7824
+  DOF1 fail   : AUC = 0.8831
+  DOF2 fail   : AUC = 0.8701
+  DOF3 fail   : AUC = 0.6357
+  DOF4 fail   : AUC = 0.6294
+  DOF5 fail   : AUC = 0.5865
+  DOF6 fail   : AUC = 0.5870
+  DOF7 fail   : AUC = 0.6510
+
+Accuracy by obstacle count:
+   8 obstacles:  61.5%  (n=148)
+   9 obstacles:  64.9%  (n=148)
+  10 obstacles:  62.1%  (n=145)
+  11 obstacles:  57.3%  (n=124)
+  12 obstacles:  53.3%  (n=137)
+  13 obstacles:  59.3%  (n=123)
+  14 obstacles:  50.0%  (n=110)
+  15 obstacles:  64.8%  (n=108)
+  16 obstacles:  56.6%  (n=113)
+  17 obstacles:  59.7%  (n=119)
+  18 obstacles:  54.5%  (n=110)
+  19 obstacles:  55.0%  (n=109)
+  20 obstacles:  40.2%  (n=92)
+
+======================================================================
+  Saved artefacts
+======================================================================
+  confusion_matrix.png
+  confusion_matrix_normalised.png
+  roc_curves.png
+  calibration.png
+  confidence_hist.png
+  obstacle_count_accuracy.png
+  evaluation_report.txt
+
+Report saved to: evaluation_report.txt
